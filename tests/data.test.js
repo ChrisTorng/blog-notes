@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { checkNoteInput, cleanTags, pageNumber } from '../src/data.js'
+import { allTags, checkNoteInput, cleanTags, pageNumber } from '../src/data.js'
 
 test('validated tags share the Blog IDs and remove duplicates', () => {
   assert.deepEqual(cleanTags(['ai', 'music', 'ai']), ['ai', 'music'])
   assert.throws(() => cleanTags(['unknown']))
+})
+test('the public Belief topic is available for article and note tagging', () => {
+  assert.deepEqual(allTags.find(({ id }) => id === 'belief'), { id: 'belief', displayName: '信仰' })
+  assert.deepEqual(checkNoteInput({ markdown: 'example', status: 'draft', tags: ['belief'] }).tags, ['belief'])
 })
 test('markdown remains stored as original Markdown with status', () => {
   const note = checkNoteInput({
