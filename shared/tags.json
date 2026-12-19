@@ -3,5 +3,6 @@
   { "id": "ai", "displayName": "AI" },
   { "id": "music", "displayName": "音樂" },
   { "id": "english", "displayName": "English" },
-  { "id": "personal", "displayName": "個人" }
+  { "id": "personal", "displayName": "個人" },
+  { "id": "belief", "displayName": "信仰" }
 ]
