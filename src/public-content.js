@@ -1,3 +1,4 @@
+import {displayDate} from './display-date.js';
 import { allTags } from './data.js';
 import { renderMathTitle } from './math-content.js';
 import { htmlEscape as esc, notePath, noteTitle, renderPublicMarkdown } from './markdown.js';
@@ -18,7 +19,9 @@ export function noteBodyHtml(note,siteUrl,bookmarkHtml='',{asReference=false,mat
 
 // Canonical full-content HTML shared by the public note page and both RSS feeds.
 export function noteArticleHtml(note,siteUrl,bookmarkHtml='',{asReference=false,mathMode='web',layout='detail',showKind=false}={}) {
-  const date=(note.published_at||note.created_at).slice(0,10);
+  const timestamp=note.published_at||note.created_at;
+  const date=timestamp.slice(0,10);
+  const rssDate=mathMode==='rss'&&!asReference?displayDate(timestamp):null;
   const web=mathMode==='web'&&!asReference;
   const topMeta=!asReference;
   const tags=note.tags.map(id=>
@@ -29,7 +32,7 @@ export function noteArticleHtml(note,siteUrl,bookmarkHtml='',{asReference=false,
     ? '<h2 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500" href="'+
       esc(siteUrl+notePath(note))+'">'+title+'</a></h2>'
     : '<'+(web&&layout==='list'?'h2':'h1')+' class="'+(web?(layout==='list'?'entry-list-title ':'entry-title '):'')+'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+esc(siteUrl+notePath(note))+'">'+title+'</a></'+(web&&layout==='list'?'h2':'h1')+'>';
-  const time='<time class="text-xs text-gray-500" datetime="'+esc(date)+'">'+esc(date)+'</time>';
+  const time='<time class="text-xs text-gray-500" datetime="'+esc(rssDate?.datetime??date)+'">'+esc(rssDate?.date??date)+'</time>';
   const meta=topMeta?'<div class="entry-meta">'+time+(tags?' <span class="entry-tags">'+tags+'</span>':'')+(web&&showKind?' <span class="story-kind">隨筆</span>':'')+'</div>':time;
   return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">'+
     meta+
