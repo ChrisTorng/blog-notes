@@ -118,10 +118,11 @@ async function api(path, method = 'GET', data, signal) {
     method,
     headers: headers(),
     credentials: 'same-origin',
+    redirect: 'manual',
     signal,
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
   })
-  const value = await response.json()
+  const value = await readApiJson(response)
   if (!response.ok) {
     const error = new Error(value.error || `HTTP ${response.status}`)
     error.saved = value.saved === true
@@ -130,9 +131,22 @@ async function api(path, method = 'GET', data, signal) {
   }
   return value
 }
+async function readApiJson(response) {
+  if (response.type === 'opaqueredirect' || response.redirected || response.status === 401 || response.status === 403) {
+    throw new Error('管理員登入已失效或權限不足，請重新登入後再試。')
+  }
+  const generic = `伺服器未回傳可讀的資料（HTTP ${response.status}），請稍後再試。`
+  if (!/^application\/json\b/i.test(response.headers.get('Content-Type') || ''))
+    throw new Error(generic)
+  try {
+    const value = await response.json()
+    if (!value || typeof value !== 'object') throw new Error()
+    return value
+  } catch {
+    throw new Error(generic)
+  }
+}
 // CommonMark permits a line without ">" to continue an earlier blockquote.
-// The title deliberately uses only the first non-empty source line, so call
-// attention to that otherwise hard-to-spot difference in the live preview.
 function unmarkedQuoteContinuation(markdown) {
   const lines = markdown.split(/\r?\n/)
   for (let i = 1; i < lines.length; i++) {
@@ -172,7 +186,7 @@ async function preview() {
       warning.setAttribute('role', 'status')
       warning.append(
         document.createTextNode(
-          `第 ${quoteLine + 1} 行未加 >，但仍會延續前一行引文。標題只取第一個非空白原始行；若此行應為普通段落，請插入空白行。`
+          `第 ${quoteLine + 1} 行未加 >，但仍會延續前一行引文。若此行應為普通段落，請插入空白行。`
         )
       )
       const fix = document.createElement('button')
@@ -356,6 +370,17 @@ async function login() {
 }
 async function save(status) {
   if (state.busy) return
+  const payload = values(status)
+  if (!payload.title) {
+    notice('請填寫標題。', true)
+    $('title').focus()
+    return
+  }
+  if (status === 'published' && !payload.markdown.trim()) {
+    notice('請填寫內文。', true)
+    $('markdown').focus()
+    return
+  }
   if (
     status === 'draft' &&
     state.id &&
@@ -373,7 +398,7 @@ async function save(status) {
     const item = await api(
       state.id ? `/notes/api/admin/${state.id}/` : '/notes/api/admin/',
       state.id ? 'PUT' : 'POST',
-      values(status)
+      payload
     )
     state.id = item.id
     state.status = item.status
@@ -440,10 +465,11 @@ $('exportNotes').addEventListener('click', async () => {
     const response = await fetch('/notes/api/admin/export', {
       headers: headers(),
       credentials: 'same-origin',
+      redirect: 'manual',
       cache: 'no-store',
     })
     if (!response.ok)
-      throw new Error((await response.json()).error || '匯出失敗')
+      throw new Error((await readApiJson(response)).error || '匯出失敗')
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')
     link.href = url

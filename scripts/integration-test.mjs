@@ -72,7 +72,7 @@ try {
   await call(admin, {
     method: 'POST',
     auth: true,
-    data: { markdown: 'X', tags: ['unknown'] },
+    data: { title: '有效標題', markdown: 'X', tags: ['unknown'] },
     status: 400,
   })
   await call('/notes/api/%zz', { status: 400 })
