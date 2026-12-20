@@ -14,7 +14,8 @@ import {
 } from './data.js'
 import { ensurePublishedBookmark } from './bookmark-publication.js'
 import { adminIdentity, allowedOrigin } from './auth.js'
-import { noteTitle, renderMarkdown } from './markdown.js'
+import { notePath, noteTitle, renderMarkdown } from './markdown.js'
+import { dispatchNoteMail, drainNoteMail, noteMailEnabled, noteMailStatus } from './note-mail.js'
 import { readLimitedText } from './http.js'
 import { publicNotePage } from './public-page.js'
 import { publicNotesList } from './public-list.js'
@@ -105,6 +106,8 @@ async function adminApi(req, env, url, path, ctx) {
     return notesExport(env.DB)
   if (path === '/notes/api/admin/whoami' && req.method === 'GET')
     return json(identity)
+  if (path === '/notes/api/admin/newsletter-status' && req.method === 'GET')
+    return json(await noteMailStatus(env))
   const bookmark = path.match(/^\/notes\/api\/admin\/bookmarks\/([0-9a-f-]{36})$/)
   if (bookmark && req.method === 'GET') {
     const html = await env.BOOKMARK_EDITOR.previewBookmark(bookmark[1])
@@ -128,8 +131,11 @@ async function adminApi(req, env, url, path, ctx) {
     if (req.method === 'POST') {
       const raw = await readPayload(req)
       await ensurePublishedBookmark(env, raw)
-      const created = await createNote(env.DB, raw, env.AI)
-      return await invalidateAfterSave(env, ctx, created) || json(created,201)
+      let queued = false
+      const created = await createNote(env.DB, raw, env.AI, noteMailEnabled(env) ? () => { queued = true } : null)
+      dispatchNoteMail(env, ctx, created, queued)
+      const response = queued ? {...created,newsletter:'pending'} : created
+      return await invalidateAfterSave(env, ctx, response) || json(response,201)
     }
   }
   const found = path.match(/^\/notes\/api\/admin\/([^/]+)\/?$/)
@@ -144,9 +150,12 @@ async function adminApi(req, env, url, path, ctx) {
         return json({ error: '找不到資料' }, 404)
       const raw = await readPayload(req)
       await ensurePublishedBookmark(env, raw)
-      const item = await updateNote(env.DB, found[1], raw, env.AI)
+      let queued = false
+      const item = await updateNote(env.DB, found[1], raw, env.AI, noteMailEnabled(env) ? () => { queued = true } : null)
       if (!item) return json({ error: '找不到資料' },404)
-      return await invalidateAfterSave(env, ctx, item) || json(item)
+      dispatchNoteMail(env, ctx, item, queued)
+      const response = queued ? {...item,newsletter:'pending'} : item
+      return await invalidateAfterSave(env, ctx, response) || json(response)
     }
     if (req.method === 'DELETE') {
       const deleted = await deleteNote(env.DB, found[1])
@@ -201,6 +210,9 @@ async function combinedData(env, page, tag = '') {
 }
 
 const worker = {
+  async scheduled(_controller, env) {
+    await drainNoteMail(env)
+  },
   async fetch(req, env, ctx, inner = false) {
     if (req.method === 'HEAD') {
       const result = await worker.fetch(new Request(req, { method: 'GET' }), env, ctx, inner)
@@ -241,7 +253,15 @@ const worker = {
         const id = decodeURIComponent(path.slice('/notes/api/'.length)).replace(/\/$/, '')
         if (!noteSlug.test(id)) return json({ error: '資料不存在' }, 404)
         const item = await getNote(env.DB, id)
-        return item ? json(item) : json({ error: '資料不存在' }, 404)
+        if (!item) return json({ error: '資料不存在' }, 404)
+        if (url.searchParams.get('mail') === '1') {
+          if (!item.slug || !item.published_at) return json({ error: '資料不存在' }, 404)
+          const origin=siteUrl(env)
+          return json({ id:item.id,slug:item.slug,status:item.status,published_at:item.published_at,
+            tags:item.tags,title:noteTitle(item),html:noteBodyHtml(item,origin,'',{mathMode:'rss'}),
+            canonical:origin+notePath(item) })
+        }
+        return json(item)
       }
       if ((path === '/notes/' || path === '/notes') && req.method === 'GET')
         return publicNotesList(req, env)
