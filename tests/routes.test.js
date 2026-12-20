@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import worker from '../src/index.js'
-test('Worker serves no editor HTML and protects the admin data API', async () => {
+test('Worker rejects anonymous editor HTML and protects the admin data API', async () => {
   assert.equal(
     (await worker.fetch(new Request('https://example.org/notes/editor/'), {}))
       .status,
-    404
+    401
   )
   assert.equal(
     (

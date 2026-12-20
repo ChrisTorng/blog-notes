@@ -22,8 +22,9 @@ import { publicNotesList } from './public-list.js'
 import { bookmarkEmbeds } from './bookmark-embed.js'
 import { noteBodyHtml } from './public-content.js'
 import { allRssXml, readBlogItems, rssXml, sitemapXml } from './feeds.js'
+import { editorHtml, editorJavaScript, editorStateJavaScript } from './editor-assets.generated.js'
 
-// UI is a static GitHub Pages build. Worker routes serve only JSON and RSS/XML.
+// Note management assets come from the same Worker as the protected API.
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -43,6 +44,17 @@ const xml = (body, mime = 'application/xml', hasReferences = false) =>
   })
 const siteUrl = (env) => (env.SITE_URL || 'https://christorng.idv.tw').replace(/\/$/, '')
 const noteSlug = /^[0-9]{8}-[a-f0-9]{10}$/
+const editorPages = new Set(['/notes/editor', '/notes/editor/', '/notes/editor/index.html'])
+const editorModules = new Map([
+  ['/notes/editor.js', editorJavaScript],
+  ['/notes/editor-state.js', editorStateJavaScript],
+])
+const editorAsset = (body, type, cache) => new Response(body, {headers:{
+  'Content-Type': type + '; charset=utf-8',
+  'Cache-Control': cache,
+  'X-Content-Type-Options': 'nosniff',
+}})
+
 const isPublicPage = path => path === '/notes/' || path === '/notes' ||
   ['/notes/feed.xml','/notes/all/feed.xml','/notes/sitemap.xml'].includes(path) ||
   /^\/notes\/[a-z0-9-]{1,100}\/?$/.test(path) &&
@@ -229,6 +241,18 @@ const worker = {
       return ctx.exports.PublicCache.fetch(publicRequest)
     }
     try {
+      if (req.method === 'GET' && editorPages.has(path)) {
+        const localShell = env.AUTH_MODE === 'local' && ['localhost','127.0.0.1'].includes(url.hostname)
+        if (!localShell && !await adminIdentity(req, env))
+          return json({ error: '尚未通過管理員驗證' }, 401)
+        if (path === '/notes/editor') {
+          url.pathname += '/'
+          return Response.redirect(url, 308)
+        }
+        return editorAsset(editorHtml, 'text/html', 'private, no-store')
+      }
+      if (req.method === 'GET' && editorModules.has(path))
+        return editorAsset(editorModules.get(path), 'application/javascript', 'no-cache')
       if (path === '/notes/api/admin' || path.startsWith('/notes/api/admin/'))
         return await adminApi(req, env, url, path, ctx)
       if (/^\/notes\/api\/session\/?$/.test(path) && req.method === 'GET')

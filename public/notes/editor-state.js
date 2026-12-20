@@ -33,7 +33,7 @@ export function historyGroups(items) {
   ].filter((group) => group.items.length)
 }
 
-export function historyLabel(item) {
+export function historyLabel(item, truncate = (text, limit) => text.slice(0, limit)) {
   const date =
     item.status === 'draft'
       ? item.updated_at || item.created_at
