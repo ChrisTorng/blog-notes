@@ -1,0 +1,122 @@
+name: Activate verified notes mail outbox
+on:
+  push:
+    branches: ['release/notes-mail-20261220']
+    paths: ['.github/workflows/activate-note-mail.yml']
+permissions:
+  contents: read
+concurrency:
+  group: blog-notes-deploy-notes-worker-production
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ChrisTorng/blog-notes' && github.ref == 'refs/heads/release/notes-mail-20261220'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOURCE: c697b33128ed08629db18e79106428c20d6a1cff
+      CLOUDFLARE_ACCOUNT_ID: 9cc62792ee01a8163da2a1b0cc86a55b
+      PREVIOUS_NOTES: 2857625d-81fc-4b8e-9a28-9031375c3d26
+      EXPECTED_RECEIVER: 52b77f2b-318f-4b73-bf6c-99c3ecd56d44
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - name: Repeat public-only readback on the disarmed Notes worker
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          base='https://christorng.idv.tw'
+          def get(p):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','20',base+p]))
+          row=get('/notes/api/')['items'][0]
+          projected=get('/notes/api/'+row['id']+'?mail=1')
+          assert set(projected)=={'id','slug','status','published_at','tags','title','html','canonical'}
+          assert projected['id']==row['id'] and projected['published_at']==row['published_at']
+          assert projected['status']=='published' and projected['canonical']==base+'/notes/'+row['slug']+'/'
+          print('Read an existing public note without enqueueing or sending')
+          PY
+      - name: Activate only the reviewed Notes service after independent empty-schema verification
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          cat > "$RUNNER_TEMP/note-cf.py" <<'PY'
+          import os,json,sys,urllib.request
+          action=sys.argv[1]
+          base='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID']
+          def call(path,body=None):
+              req=urllib.request.Request(base+path,method='PUT' if body is not None else 'GET',
+                  data=None if body is None else json.dumps(body).encode())
+              req.add_unredirected_header('Authorization','Bearer '+os.environ['CLOUDFLARE_API_TOKEN'])
+              if body is not None: req.add_header('Content-Type','application/json')
+              answer=json.load(urllib.request.urlopen(req,timeout=30))
+              assert answer['success'], 'Cloudflare configuration request failed'
+              return answer['result']
+          def version(script):
+              versions=call('/workers/scripts/'+script+'/deployments')['deployments'][0]['versions']
+              assert len(versions)==1 and versions[0]['percentage']==100,'Unexpected staged or split deployment'
+              return versions[0]['version_id']
+          path='/workers/scripts/blog-notes/schedules'
+          if action=='preflight':
+              assert version('blog-notes')==os.environ['PREVIOUS_NOTES'],'Notes active version changed'
+              assert version('blog-newsletter')==os.environ['EXPECTED_RECEIVER'],'Newsletter active version changed'
+              receiver={x['name']:x for x in call('/workers/scripts/blog-newsletter/settings')['bindings']}
+              assert receiver['AUTO_NOTE_MAIL']['text']=='1','Newsletter receiver must already be activated'
+              assert [r['cron'] for r in call(path)['schedules']] in ([],['*/5 * * * *']),'Unexpected Notes schedule'
+          elif action=='schedule':
+              assert version('blog-notes')==os.environ['PREVIOUS_NOTES'],'Notes active version changed'
+              assert version('blog-newsletter')==os.environ['EXPECTED_RECEIVER'],'Newsletter active version changed'
+              assert [r['cron'] for r in call(path)['schedules']] in ([],['*/5 * * * *']),'Unexpected Notes schedule'
+              call(path,[{'cron':'*/5 * * * *'}])
+              assert [r['cron'] for r in call(path)['schedules']]==['*/5 * * * *']
+          elif action=='verify':
+              assert version('blog-notes')==sys.argv[2]
+              assert [r['cron'] for r in call(path)['schedules']]==['*/5 * * * *']
+              bindings={x['name']:x for x in call('/workers/scripts/blog-notes/settings')['bindings']}
+              assert bindings['NOTE_MAIL']['service']=='blog-newsletter'
+              assert bindings['NOTE_MAIL']['entrypoint']=='NoteMailEntrypoint'
+              assert bindings['NOTE_MAIL_ENABLED']['text']=='1'
+              assert bindings['ACCESS_ALLOWED_EMAIL']['type']=='secret_text'
+              print('Verified activated Notes version, private receiver, and bounded retry schedule')
+          else: raise ValueError('Invalid action')
+          PY
+          python "$RUNNER_TEMP/note-cf.py" preflight
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs'
+          const source=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(source.name!=='blog-notes'||source.vars.AUTH_MODE!=='access'||source.vars.NOTE_MAIL_ENABLED!=='0'
+            || !source.services.some(x=>x.binding==='NOTE_MAIL'&&x.service==='blog-newsletter'&&x.entrypoint==='NoteMailEntrypoint')
+            || source.workers_dev!==false||source.preview_urls!==false) throw Error('Unexpected Notes config')
+          source.vars.NOTE_MAIL_ENABLED='1'
+          delete source.routes
+          fs.writeFileSync('.note-mail-activate.json',JSON.stringify(source))
+          JS
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/notes-version.jsonl"
+          npx wrangler versions upload --config .note-mail-activate.json --keep-vars --message "Durable Notes first-publication mail"
+          id=$(python - <<'PY'
+          import json,os,uuid
+          records=[json.loads(line) for line in open(os.environ['WRANGLER_OUTPUT_FILE_PATH'])]
+          r=next(x for x in records if x.get('type')=='version-upload')
+          assert r['worker_name']=='blog-notes'
+          print(uuid.UUID(r['version_id']))
+          PY
+          )
+          unset WRANGLER_OUTPUT_FILE_PATH
+          python "$RUNNER_TEMP/note-cf.py" schedule
+          npx wrangler versions deploy "$id@100%" --yes --config .note-mail-activate.json --message "Activate Notes mail outbox"
+          python "$RUNNER_TEMP/note-cf.py" verify "$id"
+      - name: Read-only public regression
+        run: |
+          curl -fsS --retry 3 --max-time 20 https://christorng.idv.tw/notes/ -o /dev/null
+          curl -fsS --retry 3 --max-time 20 https://christorng.idv.tw/notes/feed.xml -o /dev/null
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://christorng.idv.tw/notes/api/admin/newsletter-status)
+          [[ "$status" == 302 || "$status" == 401 || "$status" == 403 ]]
