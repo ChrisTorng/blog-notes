@@ -16,6 +16,11 @@
       "binding": "BOOKMARK_EDITOR",
       "service": "blog-bookmarks",
       "entrypoint": "NoteEditor"
+    },
+    {
+      "binding": "NOTE_MAIL",
+      "service": "blog-newsletter",
+      "entrypoint": "NoteMailEntrypoint"
     }
   ],
   "d1_databases": [
@@ -33,6 +38,7 @@
     "BLOG_INDEX_URL": "https://christorng.idv.tw/articles-index.json",
     "BLOG_SHELL_URL": "https://christorng.idv.tw/notes-shell/",
     "AUTH_MODE": "access",
+    "NOTE_MAIL_ENABLED": "0",
     "ACCESS_TEAM_DOMAIN": "https://christorng.cloudflareaccess.com",
     "ACCESS_AUD": "196e3a179698aabf9ff3c4005a131c59f2fdecdf0f41017cf49d303212ef261b"
   },

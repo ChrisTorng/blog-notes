@@ -1,6 +1,7 @@
 import tagDefinitions from '../shared/tags.json' with { type: 'json' }
 import { ensureSlug, translatedNoteSlug } from './slug.js'
 import { noteTitle } from './markdown.js'
+import { queueCreatedNote, queueDraftNote } from './note-mail.js'
 
 export const PAGE_SIZE = 20
 const tagIds = new Set(tagDefinitions.map((tag) => tag.id))
@@ -121,7 +122,7 @@ function newId(now) {
   return `${prefix}-${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
 }
 
-export async function createNote(db, raw, ai = null) {
+export async function createNote(db, raw, ai = null, onFirstPublication = null) {
   const input = checkNoteInput(raw)
   // Resolve the English URL before inserting data so translation failures do not
   // produce published notes without a canonical permalink.
@@ -154,7 +155,10 @@ export async function createNote(db, raw, ai = null) {
         .bind(id, tag)
     )
   )
-  await db.batch(statements)
+  const queue = typeof onFirstPublication === 'function' && input.status === 'published'
+  if (queue) statements.push(queueCreatedNote(db,id,now,Date.parse(now)))
+  const results = await db.batch(statements)
+  if (queue && results.at(-1)?.meta?.changes === 1) onFirstPublication()
   if (input.status === 'published') {
     const slug = await ensureSlug(db, 'notes', id, noteTitle(input), preferredSlug)
     await db.prepare('UPDATE notes SET rss_guid=COALESCE(rss_guid, ?) WHERE id=?')
@@ -163,21 +167,20 @@ export async function createNote(db, raw, ai = null) {
   return getNote(db, id, true)
 }
 
-export async function updateNote(db, id, raw, ai = null) {
+export async function updateNote(db, id, raw, ai = null, onFirstPublication = null) {
   const input = checkNoteInput(raw)
   const current = await getNote(db, id, true)
   if (!current) return null
   const preferredSlug = input.status === 'published' && !current.slug
     ? await translatedNoteSlug(noteTitle(input), ai) : ''
   const now = new Date().toISOString()
-  const publishedAt =
-    input.status === 'published' ? current.published_at || now : null
+  const queue = typeof onFirstPublication === 'function' && input.status === 'published'
   const stmts = [
     db
       .prepare(
-        'UPDATE notes SET title=?, markdown=?, status=?, published_at=?, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?'
+        "UPDATE notes SET title=?, markdown=?, status=?, published_at=CASE WHEN ?='published' THEN COALESCE(published_at, ?) ELSE NULL END, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?"
       )
-      .bind(input.title, input.markdown, input.status, publishedAt, now, input.bookmark_id, input.bookmark_title, input.bookmark_url, id),
+      .bind(input.title, input.markdown, input.status, input.status, now, now, input.bookmark_id, input.bookmark_title, input.bookmark_url, id),
     db.prepare('DELETE FROM note_tags WHERE note_id=?').bind(id),
     ...input.tags.map((tag) =>
       db
@@ -185,7 +188,9 @@ export async function updateNote(db, id, raw, ai = null) {
         .bind(id, tag)
     ),
   ]
-  await db.batch(stmts)
+  if (queue) stmts.unshift(queueDraftNote(db,id,now,Date.parse(now)))
+  const results = await db.batch(stmts)
+  if (queue && results[0]?.meta?.changes === 1) onFirstPublication()
   if (input.status === 'published') {
     const slug = await ensureSlug(db, 'notes', id, noteTitle(input), preferredSlug)
     await db.prepare('UPDATE notes SET rss_guid=COALESCE(rss_guid, ?) WHERE id=?')
