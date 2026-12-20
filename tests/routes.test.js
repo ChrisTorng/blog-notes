@@ -72,7 +72,7 @@ test('invalid authenticated drafts and publications return JSON before any write
   for (const [body,error] of [
     [{title:' ',markdown:'',status:'draft'}, /標題/],
     [{title:' ',markdown:'這一行不能當標題',status:'draft'}, /標題/],
-    [{title:'題',markdown:' ',status:'draft'}, /內文/],
+    [{title:'題',markdown:' ',status:'published'}, /內文/],
     [{title:' ',markdown:'本文',status:'published'}, /標題/],
   ]) {
     const response = await worker.fetch(request(JSON.stringify(body)), env)

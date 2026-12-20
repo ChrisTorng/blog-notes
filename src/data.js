@@ -16,13 +16,14 @@ export function cleanTags(value) {
 
 export function checkNoteInput(value) {
   if (!value || typeof value !== 'object') throw new Error('缺少 Note 資料')
-  const markdown = value.markdown
+  const status = value.status ?? 'draft'
+  const rawMarkdown = value.markdown ?? ''
+  const markdown = typeof rawMarkdown === 'string' && !rawMarkdown.trim() ? '' : rawMarkdown
   const title = typeof value.title === 'string' ? value.title.trim() : ''
   if (!title) throw new Error('請填寫標題')
-  const status = value.status ?? 'draft'
   if (
     typeof markdown !== 'string' ||
-    !markdown.trim() ||
+    (status === 'published' && !markdown) ||
     markdown.length > 30000
   ) {
     throw new Error('請填寫內文（Markdown 必須是 1～30,000 字元）')
