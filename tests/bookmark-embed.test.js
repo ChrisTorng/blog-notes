@@ -41,13 +41,15 @@ test('resolve live HTML from Bookmarks service once per ID, for both page and fe
   assert.ok(embeds[id].includes('<h1>最新標題</h1>'))
   assert.ok(embeds[id].includes('href="https://example.org/bookmarks/"'))
   const page = noteArticleHtml(note, 'https://example.org', embeds[id])
+  const feedPage = noteArticleHtml(note, 'https://example.org', embeds[id], {mathMode:'rss'})
+  assert.ok(page.includes(embeds[id]) && feedPage.includes(embeds[id]))
   assert.ok(page.indexOf('最新標題') < page.indexOf('自己的心得'))
   for (const xml of [
     rssXml([note], 'https://example.org', '', embeds),
     allRssXml([note], [], 'https://example.org', '', embeds),
   ]) {
     assert.equal(XMLValidator.validate(xml), true)
-    assert.ok(xml.includes('<![CDATA[' + page + ']]>'))
+    assert.ok(xml.includes('<![CDATA[' + feedPage + ']]>'))
     assert.ok(xml.includes('最新標題'))
   }
   // A later source change is reflected on the next request, not an old Note field.

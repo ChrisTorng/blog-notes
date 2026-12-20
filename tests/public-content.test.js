@@ -16,7 +16,7 @@ const note={
 }
 
 test('Notes public page, own RSS and combined RSS use identical complete HTML',()=>{
-  const html=noteArticleHtml(note,'https://example.org')
+  const html=noteArticleHtml(note,'https://example.org','',{mathMode:'rss'})
   const feed=rssXml([note],'https://example.org')
   const combined=allRssXml([note],[],'https://example.org')
   for(const xml of [feed,combined]){
@@ -24,6 +24,7 @@ test('Notes public page, own RSS and combined RSS use identical complete HTML',(
     assert.ok(xml.includes('<content:encoded><![CDATA['+html+']]></content:encoded>'))
     assert.ok(xml.includes('<description>&lt;article'))
     assert.ok(xml.includes('<category>AI</category>'))
+    assert.match(xml, /<div class="entry-meta"><time[^>]*>2026-11-07<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a>/)
   }
   assert.ok(html.includes('<a href="https://example.org/blog/example/">文章</a>'))
   assert.ok(html.includes('<img src="https://example.org/picture.png"'))
@@ -75,4 +76,12 @@ test('combined article feed shows visible hashtags while retaining category meta
   assert.match(feed, /#AI/);
   assert.match(feed, /<category>AI<\/category>/);
   assert.match(feed, /https:\/\/example\.org\/tags\/ai\//);
+});
+
+test('web Notes uses one metadata row, localized canonical tags, and optional homepage kind',()=>{
+ const html=noteArticleHtml(note,'https://example.org','',{layout:'list',showKind:true});
+ assert.match(html,/<div class="entry-meta"><time[^>]*>2026-11-07<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span> <span class="story-kind">隨筆<\/span><\/div><h2 class="entry-list-title /);
+ assert.equal((html.match(/#AI/g)||[]).length,1);
+ assert.match(noteArticleHtml(note,'https://example.org'),/<h1 class="entry-title /);
+ assert.doesNotMatch(noteArticleHtml(note,'https://example.org','',{asReference:true}),/entry-meta|entry-title/);
 });

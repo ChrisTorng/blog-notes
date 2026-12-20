@@ -22,7 +22,7 @@ export async function publicNotesList(req, env) {
     if (nextPage > 1) p.set('page', String(nextPage))
     return '/notes/' + (p.size ? '?' + p.toString() : '')
   }
-  const cards = data.items.map(note => noteArticleHtml(note,url.origin,embeds[note.bookmark_id] || '')).join('')
+  const cards = data.items.map(note => noteArticleHtml(note,url.origin,embeds[note.bookmark_id] || '', {layout:'list'})).join('')
   const tagLinks = allTags.map(t => {
     const selected = tag === t.id
     return '<a class="block rounded px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 ' +
