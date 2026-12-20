@@ -119,7 +119,7 @@ async function adminApi(req, env, url, path, ctx) {
       return json({ error: 'Markdown 格式或長度無效' }, 400)
     return json({
       html: renderMarkdown(data.markdown),
-      title: noteTitle({ title: typeof data.title === 'string' ? data.title.slice(0, 160) : null, markdown: data.markdown }),
+      title: (typeof data.title === 'string' ? data.title.trim().slice(0, 160) : '') || '隨筆',
     })
   }
   if (path === '/notes/api/admin/' || path === '/notes/api/admin') {
@@ -230,7 +230,7 @@ const worker = {
     }
     try {
       if (path === '/notes/api/admin' || path.startsWith('/notes/api/admin/'))
-        return adminApi(req, env, url, path, ctx)
+        return await adminApi(req, env, url, path, ctx)
       if (/^\/notes\/api\/session\/?$/.test(path) && req.method === 'GET')
         return json({ admin: Boolean(await adminIdentity(req, env)) })
       if (path === '/notes/api/categories' && req.method === 'GET') {
