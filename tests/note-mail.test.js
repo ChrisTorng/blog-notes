@@ -3,7 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import worker from '../src/index.js'
-import { createNote, getNote, updateNote } from '../src/data.js'
+import { createNote, getNote, getNoteBySlug, listNotes, updateNote } from '../src/data.js'
+import { rssXml, allRssXml, sitemapXml } from '../src/feeds.js'
 import { deliverNoteMail, drainNoteMail, noteMailStatus } from '../src/note-mail.js'
 
 function database() {
@@ -65,6 +66,49 @@ test('no backfill or old-note republication; unsent new note stays pending indep
   assert.equal(queued,1)
   assert.equal((await getNote(db,item.id)).status,'published')
   assert.equal(db.query('SELECT state FROM note_mail_outbox')[0].state,'pending')
+})
+
+
+test('edits and re-publication preserve the first date, permalink, list position and RSS item',async()=>{
+  const db=database()
+  const old=await createNote(db,fixture('Older note','published'))
+  const original='2025-11-15T01:02:03.000Z'
+  db.prepare('UPDATE notes SET published_at=? WHERE id=?').bind(original,old.id).run()
+  const newer=await createNote(db,fixture('Newer note','published'))
+  const edit=await updateNote(db,old.id,fixture('Older note edited','published'))
+  assert.equal(edit.published_at,original)
+  const privateEdit=await updateNote(db,old.id,fixture('Older note withdrawn'))
+  assert.equal(privateEdit.published_at,original)
+  assert.equal(await getNote(db,old.id),null)
+  assert.equal(await getNoteBySlug(db,old.slug),null)
+  assert.deepEqual((await listNotes(db)).items.map(n=>n.id),[newer.id])
+  const republished=await updateNote(db,old.id,fixture('Older note republished','published'))
+  assert.equal(republished.published_at,original)
+  assert.equal(republished.slug,old.slug)
+  assert.equal(republished.rss_guid,old.rss_guid)
+  assert.notEqual(republished.updated_at,original)
+  const {items}=await listNotes(db)
+  assert.deepEqual(items.map(n=>n.id),[newer.id,old.id])
+  const site='https://christorng.idv.tw'
+  for (const feed of [rssXml(items,site),allRssXml(items,[],site)]) {
+    assert.ok(feed.indexOf('Newer note')<feed.indexOf('Older note republished'))
+    assert.ok(feed.includes('<pubDate>'+new Date(original).toUTCString()+'</pubDate>'))
+    assert.ok(feed.includes('<guid isPermaLink="true">'+old.rss_guid+'</guid>'))
+  }
+  // The sitemap's last-modified field is not the publication time.
+  assert.ok(sitemapXml(items,site).includes('<lastmod>'+republished.updated_at+'</lastmod>'))
+})
+
+test('a legacy withdrawn note with an outbox recovers its exact original date without a new event',async()=>{
+  const db=database()
+  const old=await createNote(db,fixture('Legacy published note','published'),null,()=>{})
+  const original='2025-11-15T01:02:03.000Z'
+  db.prepare("UPDATE notes SET status='draft',published_at=NULL WHERE id=?").bind(old.id).run()
+  db.prepare('UPDATE note_mail_outbox SET published_at=? WHERE note_id=?').bind(original,old.id).run()
+  const restored=await updateNote(db,old.id,fixture('Legacy restored','published'),null,()=>assert.fail('unexpected mail'))
+  assert.equal(restored.published_at,original)
+  assert.equal(restored.rss_guid,old.rss_guid)
+  assert.equal(db.query('SELECT count(*) n FROM note_mail_outbox')[0].n,1)
 })
 
 test('failed D1 publication rolls back the first-publication event',async()=>{
