@@ -46102,13 +46102,13 @@ __name(noteBodyHtml, "noteBodyHtml");
 function noteArticleHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, mathMode = "web", layout = "detail", showKind = false } = {}) {
   const timestamp = note.published_at || note.created_at;
   const date = timestamp.slice(0, 10);
-  const rssDate = mathMode === "rss" && !asReference ? displayDate(timestamp) : null;
+  const visibleDate = !asReference ? displayDate(timestamp) : null;
   const web = mathMode === "web" && !asReference;
   const topMeta = !asReference;
   const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + (topMeta ? "/notes/tags/" : "/notes/?tag=") + encodeURIComponent(id) + (topMeta ? "/" : "") + '">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
   const title = renderMathTitle(noteTitle(note), mathMode);
   const heading2 = asReference ? '<h2 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h2>" : "<" + (web && layout === "list" ? "h2" : "h1") + ' class="' + (web ? layout === "list" ? "entry-list-title " : "entry-title " : "") + 'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></" + (web && layout === "list" ? "h2" : "h1") + ">";
-  const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(rssDate?.datetime ?? date) + '">' + htmlEscape(rssDate?.date ?? date) + "</time>";
+  const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(visibleDate?.datetime ?? date) + '">' + htmlEscape(visibleDate?.date ?? date) + "</time>";
   const meta = topMeta ? '<div class="entry-meta">' + time + (tags ? ' <span class="entry-tags">' + tags + "</span>" : "") + (web && showKind ? ' <span class="story-kind">\u96A8\u7B46</span>' : "") + "</div>" : time;
   return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">' + meta + heading2 + noteBodyHtml(note, siteUrl2, bookmarkHtml, { asReference, mathMode }) + (topMeta ? "" : '<div class="mt-3 flex flex-wrap gap-2 text-sm">' + tags + "</div>") + "</article>";
 }
