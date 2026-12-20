@@ -45853,11 +45853,13 @@ function cleanTags(value) {
 __name(cleanTags, "cleanTags");
 function checkNoteInput(value) {
   if (!value || typeof value !== "object") throw new Error("\u7F3A\u5C11 Note \u8CC7\u6599");
-  const markdown = value.markdown;
-  const title = value.title == null ? null : String(value.title).trim();
   const status = value.status ?? "draft";
-  if (typeof markdown !== "string" || !markdown.trim() || markdown.length > 3e4) {
-    throw new Error("Markdown \u5FC5\u9808\u662F 1\uFF5E30,000 \u5B57\u5143");
+  const rawMarkdown = value.markdown ?? "";
+  const markdown = typeof rawMarkdown === "string" && !rawMarkdown.trim() ? "" : rawMarkdown;
+  const title = typeof value.title === "string" ? value.title.trim() : "";
+  if (!title) throw new Error("\u8ACB\u586B\u5BEB\u6A19\u984C");
+  if (typeof markdown !== "string" || status === "published" && !markdown || markdown.length > 3e4) {
+    throw new Error("\u8ACB\u586B\u5BEB\u5167\u6587\uFF08Markdown \u5FC5\u9808\u662F 1\uFF5E30,000 \u5B57\u5143\uFF09");
   }
   if (title && title.length > 160) throw new Error("\u6A19\u984C\u4E0D\u5F97\u8D85\u904E 160 \u5B57\u5143");
   if (!["draft", "published"].includes(status))
@@ -52510,7 +52512,7 @@ async function adminApi(req, env, url, path2, ctx) {
       return json({ error: "Markdown \u683C\u5F0F\u6216\u9577\u5EA6\u7121\u6548" }, 400);
     return json({
       html: renderMarkdown(data.markdown),
-      title: noteTitle({ title: typeof data.title === "string" ? data.title.slice(0, 160) : null, markdown: data.markdown })
+      title: (typeof data.title === "string" ? data.title.trim().slice(0, 160) : "") || "\u96A8\u7B46"
     });
   }
   if (path2 === "/notes/api/admin/" || path2 === "/notes/api/admin") {
@@ -52621,7 +52623,7 @@ var worker = {
     }
     try {
       if (path2 === "/notes/api/admin" || path2.startsWith("/notes/api/admin/"))
-        return adminApi(req, env, url, path2, ctx);
+        return await adminApi(req, env, url, path2, ctx);
       if (/^\/notes\/api\/session\/?$/.test(path2) && req.method === "GET")
         return json({ admin: Boolean(await adminIdentity(req, env)) });
       if (path2 === "/notes/api/categories" && req.method === "GET") {
