@@ -46050,6 +46050,46 @@ async function adjacentNotes(db, note) {
 }
 __name(adjacentNotes, "adjacentNotes");
 
+// src/display-date.js
+var dateParts = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/;
+var timestampParts = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+var taipei = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Taipei",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23"
+});
+function canonicalDate(value) {
+  const parts = dateParts.exec(String(value ?? "").trim());
+  if (!parts) return "";
+  const [, year, , month, day] = parts;
+  if (year === "0000") return "";
+  const iso = year + "-" + month.padStart(2, "0") + "-" + day.padStart(2, "0");
+  const date = /* @__PURE__ */ new Date(iso + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso + "T") ? iso : "";
+}
+__name(canonicalDate, "canonicalDate");
+function displayDate(value) {
+  const iso = canonicalDate(value);
+  if (iso) {
+    const [year2, month2, day2] = iso.split("-");
+    return { date: year2 + "/" + Number(month2) + "/" + Number(day2), datetime: iso };
+  }
+  if (!timestampParts.test(value) || !canonicalDate(value.slice(0, 10))) return null;
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) return null;
+  const { year, month, day, hour, minute: minute2, second } = Object.fromEntries(
+    taipei.formatToParts(instant).map(({ type, value: value2 }) => [type, value2])
+  );
+  const date = year.padStart(4, "0") + "/" + Number(month) + "/" + Number(day);
+  return { date, datetime: value, tooltip: date + " " + hour + ":" + minute2 + ":" + second + "\uFF08\u53F0\u7063\u6642\u9593\uFF09" };
+}
+__name(displayDate, "displayDate");
+
 // src/public-content.js
 var names = new Map(allTags.map((t) => [t.id, t.displayName]));
 var displayTag = /* @__PURE__ */ __name((id) => names.get(id) || id, "displayTag");
@@ -46060,13 +46100,15 @@ function noteBodyHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, 
 }
 __name(noteBodyHtml, "noteBodyHtml");
 function noteArticleHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, mathMode = "web", layout = "detail", showKind = false } = {}) {
-  const date = (note.published_at || note.created_at).slice(0, 10);
+  const timestamp = note.published_at || note.created_at;
+  const date = timestamp.slice(0, 10);
+  const rssDate = mathMode === "rss" && !asReference ? displayDate(timestamp) : null;
   const web = mathMode === "web" && !asReference;
   const topMeta = !asReference;
   const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + (topMeta ? "/notes/tags/" : "/notes/?tag=") + encodeURIComponent(id) + (topMeta ? "/" : "") + '">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
   const title = renderMathTitle(noteTitle(note), mathMode);
   const heading2 = asReference ? '<h2 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h2>" : "<" + (web && layout === "list" ? "h2" : "h1") + ' class="' + (web ? layout === "list" ? "entry-list-title " : "entry-title " : "") + 'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></" + (web && layout === "list" ? "h2" : "h1") + ">";
-  const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(date) + '">' + htmlEscape(date) + "</time>";
+  const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(rssDate?.datetime ?? date) + '">' + htmlEscape(rssDate?.date ?? date) + "</time>";
   const meta = topMeta ? '<div class="entry-meta">' + time + (tags ? ' <span class="entry-tags">' + tags + "</span>" : "") + (web && showKind ? ' <span class="story-kind">\u96A8\u7B46</span>' : "") + "</div>" : time;
   return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">' + meta + heading2 + noteBodyHtml(note, siteUrl2, bookmarkHtml, { asReference, mathMode }) + (topMeta ? "" : '<div class="mt-3 flex flex-wrap gap-2 text-sm">' + tags + "</div>") + "</article>";
 }
