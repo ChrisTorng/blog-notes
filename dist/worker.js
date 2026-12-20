@@ -46059,12 +46059,16 @@ function noteBodyHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, 
   return bookmark + '<div class="mt-3 prose max-w-none text-sm dark:prose-invert">' + markdown + "</div>";
 }
 __name(noteBodyHtml, "noteBodyHtml");
-function noteArticleHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, mathMode = "web" } = {}) {
+function noteArticleHtml(note, siteUrl2, bookmarkHtml = "", { asReference = false, mathMode = "web", layout = "detail", showKind = false } = {}) {
   const date = (note.published_at || note.created_at).slice(0, 10);
-  const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + "/notes/?tag=" + encodeURIComponent(id) + '">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
+  const web = mathMode === "web" && !asReference;
+  const topMeta = !asReference;
+  const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + (topMeta ? "/notes/tags/" : "/notes/?tag=") + encodeURIComponent(id) + (topMeta ? "/" : "") + '">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
   const title = renderMathTitle(noteTitle(note), mathMode);
-  const heading2 = asReference ? '<h2 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h2>" : '<h1 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h1>";
-  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><time class="text-xs text-gray-500" datetime="' + htmlEscape(date) + '">' + htmlEscape(date) + "</time>" + heading2 + noteBodyHtml(note, siteUrl2, bookmarkHtml, { asReference, mathMode }) + '<div class="mt-3 flex flex-wrap gap-2 text-sm">' + tags + "</div></article>";
+  const heading2 = asReference ? '<h2 class="mt-2 text-xl leading-snug font-bold"><a class="text-primary-500" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h2>" : "<" + (web && layout === "list" ? "h2" : "h1") + ' class="' + (web ? layout === "list" ? "entry-list-title " : "entry-title " : "") + 'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></" + (web && layout === "list" ? "h2" : "h1") + ">";
+  const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(date) + '">' + htmlEscape(date) + "</time>";
+  const meta = topMeta ? '<div class="entry-meta">' + time + (tags ? ' <span class="entry-tags">' + tags + "</span>" : "") + (web && showKind ? ' <span class="story-kind">\u96A8\u7B46</span>' : "") + "</div>" : time;
+  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">' + meta + heading2 + noteBodyHtml(note, siteUrl2, bookmarkHtml, { asReference, mathMode }) + (topMeta ? "" : '<div class="mt-3 flex flex-wrap gap-2 text-sm">' + tags + "</div>") + "</article>";
 }
 __name(noteArticleHtml, "noteArticleHtml");
 
@@ -47945,8 +47949,8 @@ __name(readLimitedText, "readLimitedText");
 // src/public-page.js
 function adjacentNavigation({ prev, next } = {}) {
   if (!prev && !next) return "";
-  const link2 = /* @__PURE__ */ __name((item, direction) => item ? '<a href="' + htmlEscape(notePath(item)) + '" rel="' + direction + '" aria-label="' + (direction === "prev" ? "\u4E0A\u4E00\u7BC7\uFF1A" : "\u4E0B\u4E00\u7BC7\uFF1A") + htmlEscape(noteTitle(item)) + '" class="min-w-0 break-words ' + (direction === "next" ? "text-right " : "") + 'text-primary-500 hover:text-primary-600">' + (direction === "prev" ? "\u2190 " + htmlEscape(noteTitle(item)) : htmlEscape(noteTitle(item)) + " \u2192") + "</a>" : '<span class="hidden sm:block"></span>', "link");
-  return '<nav aria-label="\u4E0A\u4E0B\u4E00\u7BC7" class="my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
+  const link2 = /* @__PURE__ */ __name((item, direction) => item ? '<a href="' + htmlEscape(notePath(item)) + '" rel="' + direction + '" aria-label="' + (direction === "prev" ? "\u4E0A\u4E00\u7BC7\uFF1A" : "\u4E0B\u4E00\u7BC7\uFF1A") + htmlEscape(noteTitle(item)) + '" class="min-w-0 break-words ' + (direction === "next" ? "text-right sm:col-start-2 " : "") + 'text-primary-500 hover:text-primary-600"' + (direction === "next" ? ' style="margin-inline-start:auto"' : "") + ">" + (direction === "prev" ? "\u2190 " + htmlEscape(noteTitle(item)) : htmlEscape(noteTitle(item)) + " \u2192") + "</a>" : "", "link");
+  return '<nav aria-label="\u4E0A\u4E0B\u4E00\u7BC7" class="entry-pager my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
 }
 __name(adjacentNavigation, "adjacentNavigation");
 async function publicNotePage(request, note, bookmarkHtml = "", adjacent = {}) {
@@ -48037,7 +48041,7 @@ async function publicNotesList(req, env) {
     if (nextPage > 1) p.set("page", String(nextPage));
     return "/notes/" + (p.size ? "?" + p.toString() : "");
   }, "buildLink");
-  const cards = data.items.map((note) => noteArticleHtml(note, url.origin, embeds[note.bookmark_id] || "")).join("");
+  const cards = data.items.map((note) => noteArticleHtml(note, url.origin, embeds[note.bookmark_id] || "", { layout: "list" })).join("");
   const tagLinks = allTags.map((t) => {
     const selected = tag2 === t.id;
     return '<a class="block rounded px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 ' + (selected ? "bg-gray-100 font-bold text-primary-500 dark:bg-gray-800" : "") + '" href="' + htmlEscape(buildLink(t.id)) + '">#' + htmlEscape(t.displayName) + ' <small class="text-gray-500">(' + Number(counts[t.id] || 0) + ")</small></a>";
