@@ -45996,7 +45996,7 @@ async function updateNote(db, id, raw, ai = null, onFirstPublication = null) {
   const queue = typeof onFirstPublication === "function" && input.status === "published";
   const stmts = [
     db.prepare(
-      "UPDATE notes SET title=?, markdown=?, status=?, published_at=CASE WHEN ?='published' THEN COALESCE(published_at, ?) ELSE NULL END, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?"
+      "UPDATE notes SET title=?, markdown=?, status=?, published_at=CASE WHEN ?='published' THEN COALESCE(published_at, (SELECT published_at FROM note_mail_outbox WHERE note_id=notes.id), ?) ELSE published_at END, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?"
     ).bind(input.title, input.markdown, input.status, input.status, now, now, input.bookmark_id, input.bookmark_title, input.bookmark_url, id),
     db.prepare("DELETE FROM note_tags WHERE note_id=?").bind(id),
     ...input.tags.map(
