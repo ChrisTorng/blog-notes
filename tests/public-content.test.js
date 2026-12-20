@@ -24,6 +24,7 @@ test('Notes public page, own RSS and combined RSS use identical complete HTML',(
     assert.ok(xml.includes('<content:encoded><![CDATA['+html+']]></content:encoded>'))
     assert.ok(xml.includes('<description>&lt;article'))
     assert.ok(xml.includes('<category>AI</category>'))
+    assert.match(xml, /<div class="entry-meta"><time[^>]*>2026-11-07<\/time><span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a>/)
   }
   assert.ok(html.includes('<a href="https://example.org/blog/example/">文章</a>'))
   assert.ok(html.includes('<img src="https://example.org/picture.png"'))
