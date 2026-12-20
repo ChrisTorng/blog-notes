@@ -80,7 +80,7 @@ test('combined article feed shows visible hashtags while retaining category meta
 
 test('web Notes uses one metadata row, localized canonical tags, and optional homepage kind',()=>{
  const html=noteArticleHtml(note,'https://example.org','',{layout:'list',showKind:true});
- assert.match(html,/<div class="entry-meta"><time[^>]*>2026-11-07<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span> <span class="story-kind">隨筆<\/span><\/div><h2 class="entry-list-title /);
+ assert.match(html,/<div class="entry-meta"><time[^>]*>2026\/11\/7<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span> <span class="story-kind">隨筆<\/span><\/div><h2 class="entry-list-title /);
  assert.equal((html.match(/#AI/g)||[]).length,1);
  assert.match(noteArticleHtml(note,'https://example.org'),/<h1 class="entry-title /);
  assert.doesNotMatch(noteArticleHtml(note,'https://example.org','',{asReference:true}),/entry-meta|entry-title/);
@@ -91,6 +91,9 @@ test('rich Notes RSS uses Taipei date across UTC midnight boundary, without chan
  for(const [instant,visible] of [['2026-11-26T15:59:59.000Z','2026/11/26'],['2026-11-26T16:00:00.000Z','2026/11/27'],['2026-12-31T23:45:00.000Z','2027/1/1'],['2026-11-27T00:00:00+08:00','2026/11/27']]){
   const published={...note,published_at:instant};
   const rich=noteArticleHtml(published,'https://example.org','',{mathMode:'rss'});
+  const web=noteArticleHtml(published,'https://example.org');
+  assert.ok(web.includes('datetime="'+instant+'">'+visible+'</time>'));
+  assert.doesNotMatch(noteArticleHtml(published,'https://example.org','',{asReference:true}),new RegExp('>'+visible+'</time>'));
   assert.ok(rich.includes('datetime="'+instant+'">'+visible+'</time>'));
   assert.doesNotMatch(noteArticleHtml(published,'https://example.org','',{asReference:true,mathMode:'rss'}),new RegExp('>'+visible+'</time>'));
   for(const xml of [rssXml([published],'https://example.org'),allRssXml([published],[],'https://example.org')]){
