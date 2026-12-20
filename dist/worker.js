@@ -14,7 +14,8 @@ var tags_default = [
   { id: "ai", displayName: "AI" },
   { id: "music", displayName: "\u97F3\u6A02" },
   { id: "english", displayName: "English" },
-  { id: "personal", displayName: "\u500B\u4EBA" }
+  { id: "personal", displayName: "\u500B\u4EBA" },
+  { id: "belief", displayName: "\u4FE1\u4EF0" }
 ];
 
 // src/pinyin-dict.js
@@ -45752,6 +45753,93 @@ function notePath(note) {
 }
 __name(notePath, "notePath");
 
+// src/note-mail.js
+var ready = /* @__PURE__ */ new Set(["queued", "duplicate", "ineligible", "needs_review"]);
+var maxAttempts = 7;
+var minute = 6e4;
+var backoff = [minute, 5 * minute, 15 * minute, 30 * minute, 60 * minute, 2 * 60 * minute];
+var leaseMs = 2 * minute;
+function noteMailEnabled(env) {
+  return env.NOTE_MAIL_ENABLED === "1" && env.AUTH_MODE === "access" && typeof env.NOTE_MAIL?.notifyPublishedNote === "function";
+}
+__name(noteMailEnabled, "noteMailEnabled");
+function queueCreatedNote(db, id, publishedAt, now) {
+  return db.prepare(`INSERT OR IGNORE INTO note_mail_outbox
+    (note_id,published_at,run_after_ms,changed_at_ms) VALUES (?,?,?,?)`).bind(id, publishedAt, now, now);
+}
+__name(queueCreatedNote, "queueCreatedNote");
+function queueDraftNote(db, id, publishedAt, now) {
+  return db.prepare(`INSERT OR IGNORE INTO note_mail_outbox
+    (note_id,published_at,run_after_ms,changed_at_ms)
+    SELECT id,?,?,? FROM notes WHERE id=? AND status='draft' AND published_at IS NULL
+      AND NULLIF(slug,'') IS NULL AND NULLIF(rss_guid,'') IS NULL`).bind(publishedAt, now, now, id);
+}
+__name(queueDraftNote, "queueDraftNote");
+async function finish(db, id, lease, state, now, next) {
+  await db.prepare(`UPDATE note_mail_outbox SET state=?,run_after_ms=?,changed_at_ms=?,lease_token=NULL
+    WHERE note_id=? AND state='pending' AND lease_token=?`).bind(state, next, now, id, lease).run();
+}
+__name(finish, "finish");
+async function deliverNoteMail(env, id, now = Date.now()) {
+  if (!noteMailEnabled(env)) return "disabled";
+  const lease = crypto.randomUUID();
+  const claim = await env.DB.prepare(`UPDATE note_mail_outbox
+    SET attempts=attempts+1,run_after_ms=?,changed_at_ms=?,lease_token=?
+    WHERE note_id=? AND state='pending' AND run_after_ms<=?
+    RETURNING published_at,attempts`).bind(now + leaseMs, now, lease, id, now).first();
+  if (!claim) return "idle";
+  if (claim.attempts > maxAttempts) {
+    await finish(env.DB, id, lease, "needs_review", now, now);
+    return "needs_review";
+  }
+  let status;
+  const note = await env.DB.prepare("SELECT status,published_at,slug FROM notes WHERE id=?").bind(id).first();
+  if (!note || note.status !== "published" || note.published_at !== claim.published_at) {
+    status = "ineligible";
+  } else if (note.slug) {
+    try {
+      const result = await env.NOTE_MAIL.notifyPublishedNote({ id, publishedAt: claim.published_at });
+      status = result?.status === "disabled" ? "unavailable" : result?.status;
+    } catch {
+      status = "unavailable";
+    }
+  } else {
+    status = "unavailable";
+  }
+  const ended = Math.max(now, Date.now());
+  if (!ready.has(status) && status !== "unavailable") status = "needs_review";
+  if (status === "unavailable" && claim.attempts >= maxAttempts) status = "needs_review";
+  const retry = status === "unavailable";
+  const next = retry ? ended + backoff[Math.min(claim.attempts - 1, backoff.length - 1)] : ended;
+  await finish(env.DB, id, lease, retry ? "pending" : status, ended, next);
+  return status;
+}
+__name(deliverNoteMail, "deliverNoteMail");
+function dispatchNoteMail(env, ctx, item, queued) {
+  if (!queued || !item?.id || typeof ctx?.waitUntil !== "function") return;
+  ctx.waitUntil(deliverNoteMail(env, item.id).catch(() => {
+    console.error("Notes newsletter durable handoff delayed; pending lease will be recovered");
+  }));
+}
+__name(dispatchNoteMail, "dispatchNoteMail");
+async function drainNoteMail(env) {
+  if (!noteMailEnabled(env)) return;
+  const rows = await env.DB.prepare(`SELECT note_id FROM note_mail_outbox
+    WHERE state='pending' AND run_after_ms<=? ORDER BY run_after_ms,note_id LIMIT 3`).bind(Date.now()).all();
+  await Promise.all((rows.results || []).map(({ note_id }) => deliverNoteMail(env, note_id).catch(() => {
+    console.error("Notes newsletter durable retry delayed");
+  })));
+}
+__name(drainNoteMail, "drainNoteMail");
+async function noteMailStatus(env) {
+  const enabled = noteMailEnabled(env);
+  if (!enabled) return { enabled, items: [] };
+  const rows = await env.DB.prepare(`SELECT note_id,published_at,state,attempts,changed_at_ms
+    FROM note_mail_outbox ORDER BY changed_at_ms DESC,note_id LIMIT 15`).all();
+  return { enabled, items: rows.results || [] };
+}
+__name(noteMailStatus, "noteMailStatus");
+
 // src/data.js
 var PAGE_SIZE = 20;
 var tagIds = new Set(tags_default.map((tag2) => tag2.id));
@@ -45859,7 +45947,7 @@ function newId(now) {
   return `${prefix}-${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
 }
 __name(newId, "newId");
-async function createNote(db, raw, ai = null) {
+async function createNote(db, raw, ai = null, onFirstPublication = null) {
   const input = checkNoteInput(raw);
   const preferredSlug = input.status === "published" ? await translatedNoteSlug(noteTitle(input), ai) : "";
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -45886,7 +45974,10 @@ async function createNote(db, raw, ai = null) {
       (tag2) => db.prepare("INSERT INTO note_tags(note_id,tag_id) VALUES(?,?)").bind(id, tag2)
     )
   );
-  await db.batch(statements);
+  const queue = typeof onFirstPublication === "function" && input.status === "published";
+  if (queue) statements.push(queueCreatedNote(db, id, now, Date.parse(now)));
+  const results = await db.batch(statements);
+  if (queue && results.at(-1)?.meta?.changes === 1) onFirstPublication();
   if (input.status === "published") {
     const slug = await ensureSlug(db, "notes", id, noteTitle(input), preferredSlug);
     await db.prepare("UPDATE notes SET rss_guid=COALESCE(rss_guid, ?) WHERE id=?").bind("https://christorng.idv.tw/notes/" + encodeURIComponent(slug) + "/", id).run();
@@ -45894,23 +45985,25 @@ async function createNote(db, raw, ai = null) {
   return getNote(db, id, true);
 }
 __name(createNote, "createNote");
-async function updateNote(db, id, raw, ai = null) {
+async function updateNote(db, id, raw, ai = null, onFirstPublication = null) {
   const input = checkNoteInput(raw);
   const current = await getNote(db, id, true);
   if (!current) return null;
   const preferredSlug = input.status === "published" && !current.slug ? await translatedNoteSlug(noteTitle(input), ai) : "";
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const publishedAt = input.status === "published" ? current.published_at || now : null;
+  const queue = typeof onFirstPublication === "function" && input.status === "published";
   const stmts = [
     db.prepare(
-      "UPDATE notes SET title=?, markdown=?, status=?, published_at=?, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?"
-    ).bind(input.title, input.markdown, input.status, publishedAt, now, input.bookmark_id, input.bookmark_title, input.bookmark_url, id),
+      "UPDATE notes SET title=?, markdown=?, status=?, published_at=CASE WHEN ?='published' THEN COALESCE(published_at, ?) ELSE NULL END, updated_at=?, bookmark_id=?, bookmark_title=?, bookmark_url=? WHERE id=?"
+    ).bind(input.title, input.markdown, input.status, input.status, now, now, input.bookmark_id, input.bookmark_title, input.bookmark_url, id),
     db.prepare("DELETE FROM note_tags WHERE note_id=?").bind(id),
     ...input.tags.map(
       (tag2) => db.prepare("INSERT INTO note_tags(note_id,tag_id) VALUES(?,?)").bind(id, tag2)
     )
   ];
-  await db.batch(stmts);
+  if (queue) stmts.unshift(queueDraftNote(db, id, now, Date.parse(now)));
+  const results = await db.batch(stmts);
+  if (queue && results[0]?.meta?.changes === 1) onFirstPublication();
   if (input.status === "published") {
     const slug = await ensureSlug(db, "notes", id, noteTitle(input), preferredSlug);
     await db.prepare("UPDATE notes SET rss_guid=COALESCE(rss_guid, ?) WHERE id=?").bind("https://christorng.idv.tw/notes/" + encodeURIComponent(slug) + "/", id).run();
@@ -52404,6 +52497,8 @@ async function adminApi(req, env, url, path2, ctx) {
     return notesExport(env.DB);
   if (path2 === "/notes/api/admin/whoami" && req.method === "GET")
     return json(identity);
+  if (path2 === "/notes/api/admin/newsletter-status" && req.method === "GET")
+    return json(await noteMailStatus(env));
   const bookmark = path2.match(/^\/notes\/api\/admin\/bookmarks\/([0-9a-f-]{36})$/);
   if (bookmark && req.method === "GET") {
     const html = await env.BOOKMARK_EDITOR.previewBookmark(bookmark[1]);
@@ -52427,8 +52522,13 @@ async function adminApi(req, env, url, path2, ctx) {
     if (req.method === "POST") {
       const raw = await readPayload(req);
       await ensurePublishedBookmark(env, raw);
-      const created = await createNote(env.DB, raw, env.AI);
-      return await invalidateAfterSave(env, ctx, created) || json(created, 201);
+      let queued = false;
+      const created = await createNote(env.DB, raw, env.AI, noteMailEnabled(env) ? () => {
+        queued = true;
+      } : null);
+      dispatchNoteMail(env, ctx, created, queued);
+      const response = queued ? { ...created, newsletter: "pending" } : created;
+      return await invalidateAfterSave(env, ctx, response) || json(response, 201);
     }
   }
   const found = path2.match(/^\/notes\/api\/admin\/([^/]+)\/?$/);
@@ -52442,9 +52542,14 @@ async function adminApi(req, env, url, path2, ctx) {
         return json({ error: "\u627E\u4E0D\u5230\u8CC7\u6599" }, 404);
       const raw = await readPayload(req);
       await ensurePublishedBookmark(env, raw);
-      const item = await updateNote(env.DB, found[1], raw, env.AI);
+      let queued = false;
+      const item = await updateNote(env.DB, found[1], raw, env.AI, noteMailEnabled(env) ? () => {
+        queued = true;
+      } : null);
       if (!item) return json({ error: "\u627E\u4E0D\u5230\u8CC7\u6599" }, 404);
-      return await invalidateAfterSave(env, ctx, item) || json(item);
+      dispatchNoteMail(env, ctx, item, queued);
+      const response = queued ? { ...item, newsletter: "pending" } : item;
+      return await invalidateAfterSave(env, ctx, response) || json(response);
     }
     if (req.method === "DELETE") {
       const deleted = await deleteNote(env.DB, found[1]);
@@ -52497,6 +52602,9 @@ async function combinedData(env, page, tag2 = "") {
 }
 __name(combinedData, "combinedData");
 var worker = {
+  async scheduled(_controller, env) {
+    await drainNoteMail(env);
+  },
   async fetch(req, env, ctx, inner2 = false) {
     if (req.method === "HEAD") {
       const result = await worker.fetch(new Request(req, { method: "GET" }), env, ctx, inner2);
@@ -52537,7 +52645,22 @@ var worker = {
         const id = decodeURIComponent(path2.slice("/notes/api/".length)).replace(/\/$/, "");
         if (!noteSlug.test(id)) return json({ error: "\u8CC7\u6599\u4E0D\u5B58\u5728" }, 404);
         const item = await getNote(env.DB, id);
-        return item ? json(item) : json({ error: "\u8CC7\u6599\u4E0D\u5B58\u5728" }, 404);
+        if (!item) return json({ error: "\u8CC7\u6599\u4E0D\u5B58\u5728" }, 404);
+        if (url.searchParams.get("mail") === "1") {
+          if (!item.slug || !item.published_at) return json({ error: "\u8CC7\u6599\u4E0D\u5B58\u5728" }, 404);
+          const origin2 = siteUrl(env);
+          return json({
+            id: item.id,
+            slug: item.slug,
+            status: item.status,
+            published_at: item.published_at,
+            tags: item.tags,
+            title: noteTitle(item),
+            html: noteBodyHtml(item, origin2, "", { mathMode: "rss" }),
+            canonical: origin2 + notePath(item)
+          });
+        }
+        return json(item);
       }
       if ((path2 === "/notes/" || path2 === "/notes") && req.method === "GET")
         return publicNotesList(req, env);
