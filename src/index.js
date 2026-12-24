@@ -281,8 +281,11 @@ const worker = {
         if (url.searchParams.get('mail') === '1') {
           if (!item.slug || !item.published_at) return json({ error: '資料不存在' }, 404)
           const origin=siteUrl(env)
+          // Mail is a single-entry view: resolve the same canonical bookmark as the detail page.
+          // A transient service error must not queue an incomplete email.
+          const embeds=await bookmarkEmbeds([item],env,origin,{showReading:true,mathMode:'rss'})
           return json({ id:item.id,slug:item.slug,status:item.status,published_at:item.published_at,
-            tags:item.tags,title:noteTitle(item),html:noteBodyHtml(item,origin,'',{mathMode:'rss'}),
+            tags:item.tags,title:noteTitle(item),html:noteBodyHtml(item,origin,embeds[item.bookmark_id]||'',{mathMode:'rss'}),
             canonical:origin+notePath(item) })
         }
         return json(item)

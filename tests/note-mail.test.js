@@ -181,3 +181,13 @@ test('public mail projection renders only published notes safely and returns exa
   assert.match(row.html,/href="https:\/\/christorng\.idv\.tw\/about\/"/)
   assert.doesNotMatch(row.html,/<script/)
 })
+
+test('mail projection embeds the published bookmark and complete reading summary',async()=>{
+ const db=database(), bookmark='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const note=await createNote(db,{...fixture('Referenced mail','published'),bookmark_id:bookmark});
+ let seen=0;
+ const BOOKMARKS={async fetch(req){seen++;const url=new URL(req.url);assert.equal(url.pathname,'/bookmarks/api/embed/'+bookmark);assert.equal(url.searchParams.get('reading'),'1');assert.equal(url.searchParams.get('math'),'rss');return new Response('<article><h1>書籤標題</h1><p>完整普通摘要</p><section id="reading-summary">精讀摘要完整內容</section></article>');}};
+ const response=await worker.fetch(new Request('https://christorng.idv.tw/notes/api/'+note.id+'?mail=1'),{DB:db,BOOKMARKS});
+ assert.equal(response.status,200);const row=await response.json();assert.equal(seen,1);
+ assert.match(row.html,/引用書籤/);assert.match(row.html,/書籤標題/);assert.match(row.html,/完整普通摘要/);assert.match(row.html,/精讀摘要完整內容/);assert.doesNotMatch(row.html,/查看目前內容/);
+});
