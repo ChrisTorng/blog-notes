@@ -30,7 +30,7 @@ test('Notes public page, own RSS and combined RSS use identical complete HTML',(
   assert.ok(html.includes('<img src="https://example.org/picture.png"'))
   assert.ok(html.includes('<strong>重點</strong>'))
   assert.ok(html.includes('引用書籤'))
-  assert.ok(html.includes('<hr><p><strong>引用書籤</strong></p>'))
+  assert.match(html, /<p class="entry-reference-label"[^>]*><strong>引用書籤<\/strong><\/p>/)
   assert.ok(html.includes('/bookmarks/view/?id='))
   assert.ok(html.includes('#AI'))
   assert.ok(!html.includes('<script>'))
@@ -83,7 +83,10 @@ test('web Notes uses one metadata row, localized canonical tags, and optional ho
  assert.match(html,/<div class="entry-meta"><time[^>]*>2026\/11\/7<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span> <span class="story-kind">隨筆<\/span><\/div><h2 class="entry-list-title /);
  assert.equal((html.match(/#AI/g)||[]).length,1);
  assert.match(noteArticleHtml(note,'https://example.org'),/<h1 class="entry-title /);
- assert.doesNotMatch(noteArticleHtml(note,'https://example.org','',{asReference:true}),/entry-meta|entry-title/);
+ const ref=noteArticleHtml(note,'https://example.org','',{asReference:true});
+ assert.match(ref,/<div class="entry-meta"[^>]*><time[^>]*>2026\/11\/7<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a>/);
+ assert.match(ref,/<h2 class="entry-reference-title/);
+ assert.doesNotMatch(ref,/entry-title|<hr>/);
 });
 
 
