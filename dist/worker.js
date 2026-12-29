@@ -46104,12 +46104,11 @@ function noteArticleHtml(note, siteUrl2, bookmarkHtml = "", { asReference = fals
   const date = timestamp.slice(0, 10);
   const visibleDate = displayDate(timestamp);
   const web = mathMode === "web" && !asReference;
-  const topMeta = true;
-  const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + (topMeta ? "/notes/tags/" : "/notes/?tag=") + encodeURIComponent(id) + (topMeta ? "/" : "") + '">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
+  const tags = note.tags.map((id) => '<a class="text-primary-500" href="' + htmlEscape(siteUrl2) + "/notes/tags/" + encodeURIComponent(id) + '/">#' + htmlEscape(displayTag(id)) + "</a>").join(" ");
   const title = renderMathTitle(noteTitle(note), mathMode);
   const heading2 = asReference ? '<h2 class="entry-reference-title text-xl leading-snug font-bold" style="margin:.32rem 0 .4rem;font-size:1.25rem;line-height:1.35;"><a class="text-primary-500" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></h2>" : "<" + (web && layout === "list" ? "h2" : "h1") + ' class="' + (web ? layout === "list" ? "entry-list-title " : "entry-title " : "") + 'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + htmlEscape(siteUrl2 + notePath(note)) + '">' + title + "</a></" + (web && layout === "list" ? "h2" : "h1") + ">";
   const time = '<time class="text-xs text-gray-500" datetime="' + htmlEscape(visibleDate?.datetime ?? date) + '">' + htmlEscape(visibleDate?.date ?? date) + "</time>";
-  const meta = topMeta ? '<div class="entry-meta"' + (asReference ? ' style="margin:0 0 .3rem;"' : "") + ">" + time + (tags ? ' <span class="entry-tags">' + tags + "</span>" : "") + (web && showKind ? ' <span class="story-kind">\u96A8\u7B46</span>' : "") + "</div>" : time;
+  const meta = '<div class="entry-meta"' + (asReference ? ' style="margin:0 0 .3rem;"' : "") + ">" + time + (tags ? ' <span class="entry-tags">' + tags + "</span>" : "") + (web && showKind ? ' <span class="story-kind">\u96A8\u7B46</span>' : "") + "</div>";
   return '<article class="' + (asReference ? "entry-reference-item" : "border-b border-gray-300/40 py-4 dark:border-gray-700") + '"' + (asReference ? ' style="margin:0;padding:.25rem 0;border:0;"' : "") + ">" + meta + heading2 + noteBodyHtml(note, siteUrl2, bookmarkHtml, { asReference, mathMode }) + "</article>";
 }
 __name(noteArticleHtml, "noteArticleHtml");
