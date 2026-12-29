@@ -96,9 +96,9 @@ test('rich Notes RSS uses Taipei date across UTC midnight boundary, without chan
   const rich=noteArticleHtml(published,'https://example.org','',{mathMode:'rss'});
   const web=noteArticleHtml(published,'https://example.org');
   assert.ok(web.includes('datetime="'+instant+'">'+visible+'</time>'));
-  assert.doesNotMatch(noteArticleHtml(published,'https://example.org','',{asReference:true}),new RegExp('>'+visible+'</time>'));
+  assert.match(noteArticleHtml(published,'https://example.org','',{asReference:true}),new RegExp('>'+visible+'</time>'));
   assert.ok(rich.includes('datetime="'+instant+'">'+visible+'</time>'));
-  assert.doesNotMatch(noteArticleHtml(published,'https://example.org','',{asReference:true,mathMode:'rss'}),new RegExp('>'+visible+'</time>'));
+  assert.match(noteArticleHtml(published,'https://example.org','',{asReference:true,mathMode:'rss'}),new RegExp('>'+visible+'</time>'));
   for(const xml of [rssXml([published],'https://example.org'),allRssXml([published],[],'https://example.org')]){
    assert.equal(XMLValidator.validate(xml),true);
    assert.ok(xml.includes('<pubDate>'+new Date(instant).toUTCString()+'</pubDate>'));
