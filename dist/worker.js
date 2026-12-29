@@ -52724,6 +52724,19 @@ var worker = {
         if (url.searchParams.get("mail") === "1") {
           if (!item.slug || !item.published_at) return json({ error: "\u8CC7\u6599\u4E0D\u5B58\u5728" }, 404);
           const origin2 = siteUrl(env);
+          if (url.searchParams.get("reference") === "0") {
+            return json({
+              id: item.id,
+              slug: item.slug,
+              status: item.status,
+              published_at: item.published_at,
+              tags: item.tags,
+              title: noteTitle(item),
+              bookmark_id: item.bookmark_id,
+              html: noteBodyHtml(item, origin2, "", { asReference: true, mathMode: "rss" }),
+              canonical: origin2 + notePath(item)
+            });
+          }
           const embeds = await bookmarkEmbeds([item], env, origin2, { showReading: true, mathMode: "rss" });
           return json({
             id: item.id,
