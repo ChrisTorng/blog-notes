@@ -191,3 +191,19 @@ test('mail projection embeds the published bookmark and complete reading summary
  assert.equal(response.status,200);const row=await response.json();assert.equal(seen,1);
  assert.match(row.html,/引用書籤/);assert.match(row.html,/書籤標題/);assert.match(row.html,/完整普通摘要/);assert.match(row.html,/精讀摘要完整內容/);assert.doesNotMatch(row.html,/查看目前內容/);
 });
+
+test('daily digest projection avoids the embedded bookmark and is public-only',async()=>{
+ const db=database(), bookmark='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const note=await createNote(db,{...fixture('Daily digest note','published'),bookmark_id:bookmark});
+ const draft=await createNote(db,{...fixture('Private digest note'),bookmark_id:bookmark});
+ const env={DB:db,BOOKMARKS:{async fetch(){assert.fail('daily digest must not resolve an embed')}}};
+ const base='https://christorng.idv.tw/notes/api/';
+ const response=await worker.fetch(new Request(base+note.id+'?mail=1&reference=0'),env);
+ assert.equal(response.status,200);
+ const row=await response.json();
+ assert.equal(row.bookmark_id,bookmark);assert.equal(row.published_at,note.published_at);
+ assert.equal(row.canonical,'https://christorng.idv.tw/notes/'+note.slug+'/');
+ assert.match(row.html,/href="https:\/\/christorng\.idv\.tw\/about\/"/);
+ assert.doesNotMatch(row.html,/引用書籤|<script/);
+ assert.equal((await worker.fetch(new Request(base+draft.id+'?mail=1&reference=0'),env)).status,404);
+});

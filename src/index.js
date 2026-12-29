@@ -281,6 +281,13 @@ const worker = {
         if (url.searchParams.get('mail') === '1') {
           if (!item.slug || !item.published_at) return json({ error: '資料不存在' }, 404)
           const origin=siteUrl(env)
+          // The daily digest renders the corresponding bookmark separately; avoid a duplicate embed.
+          if (url.searchParams.get('reference') === '0') {
+            return json({ id:item.id,slug:item.slug,status:item.status,published_at:item.published_at,
+              tags:item.tags,title:noteTitle(item),bookmark_id:item.bookmark_id,
+              html:noteBodyHtml(item,origin,'',{asReference:true,mathMode:'rss'}),
+              canonical:origin+notePath(item) })
+          }
           // Mail is a single-entry view: resolve the same canonical bookmark as the detail page.
           // A transient service error must not queue an incomplete email.
           const embeds=await bookmarkEmbeds([item],env,origin,{showReading:true,mathMode:'rss'})
