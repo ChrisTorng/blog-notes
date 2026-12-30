@@ -32,7 +32,7 @@ export function noteArticleHtml(note,siteUrl,bookmarkHtml='',{asReference=false,
       esc(siteUrl+notePath(note))+'">'+title+'</a></h2>'
     : '<'+(web&&layout==='list'?'h2':'h1')+' class="'+(web?(layout==='list'?'entry-list-title ':'entry-title '):'')+'mt-2 text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+esc(siteUrl+notePath(note))+'">'+title+'</a></'+(web&&layout==='list'?'h2':'h1')+'>';
   const time='<time class="text-xs text-gray-500" datetime="'+esc(visibleDate?.datetime??date)+'">'+esc(visibleDate?.date??date)+'</time>';
-  const meta='<div class="entry-meta"'+(asReference?' style="margin:0 0 .3rem;"':'')+'>'+time+(tags?' <span class="entry-tags">'+tags+'</span>':'')+(web&&showKind?' <span class="story-kind">隨筆</span>':'')+'</div>';
+  const meta='<div class="entry-meta"'+(asReference?' style="margin:0 0 .3rem;"':'')+'>'+time+(web&&showKind?' <span class="story-kind">隨筆</span>':'')+(tags?' <span class="entry-tags">'+tags+'</span>':'')+'</div>';
   return '<article class="'+(asReference?'entry-reference-item':'border-b border-gray-300/40 py-4 dark:border-gray-700')+'"'+(asReference?' style="margin:0;padding:.25rem 0;border:0;"':'')+'>'+
     meta+
     heading+

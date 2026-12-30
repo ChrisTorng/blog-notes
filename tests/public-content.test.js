@@ -80,7 +80,7 @@ test('combined article feed shows visible hashtags while retaining category meta
 
 test('web Notes uses one metadata row, localized canonical tags, and optional homepage kind',()=>{
  const html=noteArticleHtml(note,'https://example.org','',{layout:'list',showKind:true});
- assert.match(html,/<div class="entry-meta"><time[^>]*>2026\/11\/7<\/time> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span> <span class="story-kind">隨筆<\/span><\/div><h2 class="entry-list-title /);
+ assert.match(html,/<div class="entry-meta"><time[^>]*>2026\/11\/7<\/time> <span class="story-kind">隨筆<\/span> <span class="entry-tags"><a[^>]*href="https:\/\/example\.org\/notes\/tags\/ai\/">#AI<\/a><\/span><\/div><h2 class="entry-list-title /);
  assert.equal((html.match(/#AI/g)||[]).length,1);
  assert.match(noteArticleHtml(note,'https://example.org'),/<h1 class="entry-title /);
  const ref=noteArticleHtml(note,'https://example.org','',{asReference:true});

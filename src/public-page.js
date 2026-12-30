@@ -3,8 +3,8 @@ import { noteArticleHtml } from './public-content.js';
 
 function adjacentNavigation({prev,next}={}) {
   if (!prev && !next) return '';
-  const link=(item,direction)=>item ? '<a href="'+esc(notePath(item))+'" rel="'+direction+'" aria-label="'+(direction==='prev'?'上一篇：':'下一篇：')+esc(noteTitle(item))+'" class="min-w-0 break-words '+(direction==='next'?'text-right sm:col-start-2 ':'')+'text-primary-500 hover:text-primary-600"'+(direction==='next'?' style="margin-inline-start:auto"':'')+'>'+(direction==='prev'?'← '+esc(noteTitle(item)):esc(noteTitle(item))+' →')+'</a>' : '';
-  return '<nav aria-label="上下一篇" class="entry-pager my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">'+link(prev,'prev')+link(next,'next')+'</nav>';
+  const link=(item,direction)=>item ? '<a href="'+esc(notePath(item))+'" rel="'+direction+'" aria-label="'+(direction==='prev'?'較舊：':'較新：')+esc(noteTitle(item))+'">'+(direction==='prev'?'← '+esc(noteTitle(item)):esc(noteTitle(item))+' →')+'</a>' : '';
+  return '<nav class="entry-pager" aria-label="上下一篇">'+link(prev,'prev')+link(next,'next')+'</nav>';
 }
 
 export async function publicNotePage(request, note, bookmarkHtml = '', adjacent={}) {
@@ -13,8 +13,8 @@ export async function publicNotePage(request, note, bookmarkHtml = '', adjacent=
   const canonical = origin + '/notes/' + encodeURIComponent(note.slug) + '/';
   const title = noteTitle(note);
   const text = plainText(note.markdown).slice(0, 180);
-  const body = '<section class="w-full py-5 pb-12"><a class="text-primary-500 text-sm" href="/notes/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> 隨筆列表</a>'+
-    adjacentNavigation(adjacent)+'<div class="mt-4" data-blog-entry data-kind="notes" data-id="'+esc(note.id)+'" data-slug="'+esc(note.slug)+'" data-staged="true">'+noteArticleHtml(note,origin,bookmarkHtml)+'</div>'+adjacentNavigation(adjacent)+'</section>';
+  const body = '<section class="entry-detail-section"><div class="entry-detail-controls"><a class="entry-list-return" href="/notes/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> 隨筆列表</a>'+
+    adjacentNavigation(adjacent)+'</div><div data-blog-entry data-kind="notes" data-id="'+esc(note.id)+'" data-slug="'+esc(note.slug)+'" data-staged="true">'+noteArticleHtml(note,origin,bookmarkHtml)+'</div>'+adjacentNavigation(adjacent)+'</section>';
   const jsonld = JSON.stringify({
     '@context':'https://schema.org','@type':'BlogPosting',
     headline:title,datePublished:note.published_at||note.created_at,
